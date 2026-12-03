@@ -5,7 +5,7 @@
       <header class="quiz-header">
         <div class="header-copy">
           <router-link to="/" class="back-link">← Zur Übersicht</router-link>
-          <p class="eyebrow">Formel-1-Wissen / {{ jahr }}</p>
+          <p class="eyebrow">Formel-1-Wissen / {{ quizJahr }}</p>
           <h1>Higher <span>Lower</span></h1>
           <p class="intro">Errate, welches Team in der Saison mehr Punkte geholt hat.</p>
         </div>
@@ -26,14 +26,14 @@
         <p v-if="loading" class="notice" role="status">Teamwertung wird geladen …</p>
         <p v-else-if="error" class="notice error" role="alert">{{ error }}</p>
         <p v-else-if="standingsGeladen && !runden.length" class="notice" role="status">
-          Für {{ jahr }} gibt es keine vergleichbaren Teamwertungen. Wähle eine andere Saison.
+          Für {{ quizJahr }} gibt es keine vergleichbaren Teamwertungen. Wähle eine andere Saison.
         </p>
 
         <template v-else-if="runden.length && !quizBeendet">
           <div class="frage-meta">
             <span class="question-number">{{ String(rundenIndex + 1).padStart(2, '0') }}</span>
             <div class="question-info">
-              <span>Teamwertung {{ jahr }}</span>
+              <span>Teamwertung {{ quizJahr }}</span>
               <span class="dot">•</span>
               <span>{{ rundenIndex + 1 }} von {{ runden.length }}</span>
             </div>
@@ -96,8 +96,10 @@
         </template>
 
         <div v-else-if="quizBeendet" class="ergebnis">
-          <p class="question-label">Saison {{ jahr }} abgeschlossen</p>
+          <p class="question-label">Saison {{ quizJahr }} abgeschlossen</p>
           <h2>Du hast {{ punkte }} von {{ runden.length }} richtig!</h2>
+          <p v-if="saved" role="status">Ergebnis gespeichert.</p>
+          <button v-else class="weiter-button" type="button" @click="saveDialog = true">Ergebnis speichern</button>
           <button class="weiter-button" type="button" @click="quizStarten">
             Nochmal spielen <span>→</span>
           </button>
@@ -109,17 +111,25 @@
         <span>Teamwertung nach dem letzten gespeicherten Rennen der Saison</span>
       </footer>
     </div>
+    <QuizSaveDialog v-if="saveDialog" :season="quizJahr" :score="punkte" :saving="saving" :saved="saved" :error="saveError" @save="ergebnisSpeichern" @close="saveDialog = false" />
   </main>
 </template>
 
 <script>
-import { getStandings } from '@/services/f1'
+import QuizSaveDialog from '@/components/QuizSaveDialog.vue'
+import { getStandings, saveQuizUser } from '@/services/f1'
 
 export default {
   name: 'Quiz',
+  components: { QuizSaveDialog },
   data() {
     return {
       jahr: 2024,
+      quizJahr: 2024,
+      saveDialog: false,
+      saving: false,
+      saved: false,
+      saveError: null,
       aktuellesJahr: new Date().getFullYear(),
       teams: [],
       runden: [],
@@ -175,6 +185,10 @@ export default {
     },
     async laden() {
       const id = ++this.requestId
+      const selectedYear = this.jahr
+      this.saveDialog = false
+      this.saved = false
+      this.saveError = null
       this.loading = true
       this.error = null
       this.standingsGeladen = false
@@ -185,7 +199,7 @@ export default {
       this.punkte = 0
 
       try {
-        const data = await getStandings(this.jahr)
+        const data = await getStandings(selectedYear)
         if (id !== this.requestId) return
 
         const teams = Array.isArray(data.team_standings)
@@ -195,6 +209,7 @@ export default {
           ).map(team => ({ ...team, points_current: Number(team.points_current) }))
           : []
 
+        this.quizJahr = selectedYear
         this.teams = teams
         this.runden = this.rundenErstellen(teams)
         this.standingsGeladen = true
@@ -215,10 +230,26 @@ export default {
       return antwort === this.ausgewaehlteAntwort ? 'falsch' : ''
     },
     naechsteRunde() {
+      if (!this.beantwortet || this.quizBeendet) return
       this.rundenIndex += 1
       this.ausgewaehlteAntwort = null
+      if (this.quizBeendet) this.saveDialog = true
+    },
+    async ergebnisSpeichern(username) {
+      if (this.saving || this.saved || !this.quizBeendet) return
+      this.saving = true
+      this.saveError = null
+      try {
+        await saveQuizUser(username, this.quizJahr, this.punkte)
+        this.saved = true
+      } catch (error) {
+        this.saveError = error.message || 'Speichern fehlgeschlagen. Bitte erneut versuchen.'
+      } finally { this.saving = false }
     },
     quizStarten() {
+      this.saveDialog = false
+      this.saved = false
+      this.saveError = null
       this.runden = this.rundenErstellen(this.teams)
       this.rundenIndex = 0
       this.ausgewaehlteAntwort = null

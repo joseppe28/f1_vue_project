@@ -20,3 +20,18 @@ export async function getF1(path) {
 export function getStandings(year) {
   return getF1(`/seasons/${year}/standings`)
 }
+
+// Create a quiz result. The backend generates user_id and rejects duplicate usernames.
+export async function saveQuizUser(username, saison, quizScore) {
+  const response = await fetch('/api/quiz/users', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, saison, quiz_score: quizScore })
+  })
+  const data = await response.json()
+  if (!response.ok) {
+    const validationErrors = Object.values(data.errors || {}).flat().join(' ')
+    throw new Error(data.error || validationErrors || 'Das Quizergebnis konnte nicht gespeichert werden.')
+  }
+  return data
+}
