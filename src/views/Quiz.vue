@@ -5,192 +5,228 @@
       <header class="quiz-header">
         <div class="header-copy">
           <router-link to="/" class="back-link">← Zur Übersicht</router-link>
-          <p class="eyebrow">Formel-1-Wissen / 2026</p>
-          <h1>F1 <span>Quiz</span></h1>
-          <p class="intro">Wie gut kennst du die Königsklasse des Motorsports?</p>
+          <p class="eyebrow">Formel-1-Wissen / {{ jahr }}</p>
+          <h1>Higher <span>Lower</span></h1>
+          <p class="intro">Errate, welches Team in der Saison mehr Punkte geholt hat.</p>
         </div>
         <div class="score" aria-live="polite">
-          <span>Punktestand</span>
+          <span>Richtige Antworten</span>
           <strong>{{ punkte }}</strong>
-          <small>Runde {{ fragenNummer }}</small>
+          <small v-if="runden.length">Runde {{ Math.min(rundenIndex + 1, runden.length) }} / {{ runden.length }}</small>
         </div>
       </header>
 
       <section class="quiz-card" aria-labelledby="frage">
-        <div class="frage-meta">
-          <span class="question-number">{{ String(fragenNummer).padStart(2, '0') }}</span>
-          <div class="question-info">
-            <span>Frage von {{ gesamtFragen }}</span>
-            <span class="dot">•</span>
-            <span>4 Antworten</span>
+        <form class="season-form" @submit.prevent="laden">
+          <label for="jahr">Saison auswählen</label>
+          <input id="jahr" v-model.number="jahr" type="number" min="2023" :max="aktuellesJahr" required>
+          <button type="submit" :disabled="loading">{{ loading ? 'Wird geladen …' : 'Saison laden' }}</button>
+        </form>
+
+        <p v-if="loading" class="notice" role="status">Teamwertung wird geladen …</p>
+        <p v-else-if="error" class="notice error" role="alert">{{ error }}</p>
+        <p v-else-if="standingsGeladen && !runden.length" class="notice" role="status">
+          Für {{ jahr }} gibt es keine vergleichbaren Teamwertungen. Wähle eine andere Saison.
+        </p>
+
+        <template v-else-if="runden.length && !quizBeendet">
+          <div class="frage-meta">
+            <span class="question-number">{{ String(rundenIndex + 1).padStart(2, '0') }}</span>
+            <div class="question-info">
+              <span>Teamwertung {{ jahr }}</span>
+              <span class="dot">•</span>
+              <span>{{ rundenIndex + 1 }} von {{ runden.length }}</span>
+            </div>
           </div>
-        </div>
-        <div class="progress-track" aria-hidden="true">
-          <span :style="{ width: `${fortschritt}%` }"></span>
-        </div>
+          <div class="progress-track" aria-hidden="true">
+            <span :style="{ width: `${fortschritt}%` }"></span>
+          </div>
 
-        <div class="question-content">
-          <p class="question-label">Deine nächste Herausforderung</p>
-          <h2 id="frage">{{ aktuelleFrage.frage }}</h2>
-        </div>
+          <div class="team-comparison">
+            <article class="team-panel">
+              <p class="question-label">Dieses Team hat</p>
+              <h2 id="frage">{{ aktuelleRunde.teamA.team_name }}</h2>
+              <strong class="team-points">{{ aktuelleRunde.teamA.points_current }} <span>Punkte</span></strong>
+            </article>
+            <div class="versus" aria-hidden="true">VS</div>
+            <article class="team-panel">
+              <p class="question-label">Wie viele Punkte hat …</p>
+              <h2>{{ aktuelleRunde.teamB.team_name }}</h2>
+              <strong v-if="beantwortet" class="team-points">{{ aktuelleRunde.teamB.points_current }} <span>Punkte</span></strong>
+              <strong v-else class="team-points geheim">? <span>Punkte</span></strong>
+            </article>
+          </div>
 
-        <div class="antworten">
-          <button
-            v-for="antwort in aktuelleFrage.antworten"
-            :key="antwort"
-            class="antwort"
-            :class="antwortKlasse(antwort)"
-            type="button"
-            :disabled="beantwortet"
-            @click="antwortAuswaehlen(antwort)"
-          >
-            <span class="antwort-buchstabe">{{ buchstabe(antwort) }}</span>
-            <span class="antwort-text">{{ antwort }}</span>
-            <span v-if="beantwortet && antwort === aktuelleFrage.richtigeAntwort" class="status-icon">✓</span>
-            <span v-else-if="beantwortet && antwort === ausgewaehlteAntwort" class="status-icon">×</span>
+          <p class="guess-label">Hat das zweite Team mehr oder weniger Punkte?</p>
+          <div class="antworten">
+            <button
+              class="antwort"
+              :class="antwortKlasse('mehr')"
+              type="button"
+              :disabled="beantwortet"
+              @click="antwortAuswaehlen('mehr')"
+            >
+              Mehr Punkte <span aria-hidden="true">↑</span>
+            </button>
+            <button
+              class="antwort"
+              :class="antwortKlasse('weniger')"
+              type="button"
+              :disabled="beantwortet"
+              @click="antwortAuswaehlen('weniger')"
+            >
+              Weniger Punkte <span aria-hidden="true">↓</span>
+            </button>
+          </div>
+
+          <div v-if="beantwortet" class="feedback" :class="antwortRichtig ? 'richtig' : 'falsch'" role="status">
+            <span class="feedback-mark">{{ antwortRichtig ? '✓' : '!' }}</span>
+            <div>
+              <strong>{{ antwortRichtig ? 'Richtig geraten!' : 'Leider falsch' }}</strong>
+              <p>
+                {{ aktuelleRunde.teamB.team_name }} hat {{ aktuelleRunde.teamB.points_current }} Punkte —
+                {{ richtigeAntwort === 'mehr' ? 'mehr' : 'weniger' }} als {{ aktuelleRunde.teamA.team_name }}.
+              </p>
+            </div>
+          </div>
+
+          <button v-if="beantwortet" class="weiter-button" type="button" @click="naechsteRunde">
+            {{ rundenIndex + 1 === runden.length ? 'Ergebnis anzeigen' : 'Nächstes Team' }} <span>→</span>
+          </button>
+        </template>
+
+        <div v-else-if="quizBeendet" class="ergebnis">
+          <p class="question-label">Saison {{ jahr }} abgeschlossen</p>
+          <h2>Du hast {{ punkte }} von {{ runden.length }} richtig!</h2>
+          <button class="weiter-button" type="button" @click="quizStarten">
+            Nochmal spielen <span>→</span>
           </button>
         </div>
-
-        <div v-if="beantwortet" class="feedback" :class="feedbackKlasse" role="status">
-          <span class="feedback-mark">{{ feedbackKlasse === 'richtig' ? '✓' : '!' }}</span>
-          <div>
-            <strong>{{ feedbackKlasse === 'richtig' ? 'Volltreffer' : 'Knapp daneben' }}</strong>
-            <p>{{ feedbackText }}</p>
-          </div>
-        </div>
-
-        <button v-if="beantwortet" class="weiter-button" type="button" @click="naechsteFrage">
-          Nächste Frage <span>→</span>
-        </button>
       </section>
 
       <footer class="quiz-footer">
         <span class="flag-icon" aria-hidden="true"></span>
-        <span>Bereit für die nächste Runde?</span>
+        <span>Teamwertung nach dem letzten gespeicherten Rennen der Saison</span>
       </footer>
     </div>
   </main>
 </template>
 
 <script>
-const fragen = [
-  {
-    frage: 'Welcher Fahrer hält den Rekord für die meisten Formel-1-Weltmeistertitel?',
-    richtigeAntwort: 'Lewis Hamilton und Michael Schumacher',
-    antworten: ['Ayrton Senna', 'Lewis Hamilton und Michael Schumacher', 'Sebastian Vettel', 'Alain Prost']
-  },
-  {
-    frage: 'Wie viele Räder hat ein Formel-1-Auto?',
-    richtigeAntwort: 'Vier',
-    antworten: ['Zwei', 'Drei', 'Vier', 'Sechs']
-  },
-  {
-    frage: 'Wie wird der erste Startplatz in einem Rennen genannt?',
-    richtigeAntwort: 'Pole-Position',
-    antworten: ['Boxengasse', 'Pole-Position', 'Safety-Car-Position', 'Grid-Pass']
-  },
-  {
-    frage: 'Welche Flagge beendet ein Formel-1-Rennen?',
-    richtigeAntwort: 'Die karierte Flagge',
-    antworten: ['Die rote Flagge', 'Die blaue Flagge', 'Die karierte Flagge', 'Die grüne Flagge']
-  },
-  {
-    frage: 'Wie viele Punkte erhält der Sieger eines Grand Prix aktuell?',
-    richtigeAntwort: '25',
-    antworten: ['10', '18', '25', '30']
-  },
-  {
-    frage: 'Was bedeutet die Abkürzung DRS?',
-    richtigeAntwort: 'Drag Reduction System',
-    antworten: ['Driver Racing System', 'Drag Reduction System', 'Dynamic Rear Steering', 'Downforce Regulation Setup']
-  },
-  {
-    frage: 'In welchem Land findet der Grand Prix von Monza statt?',
-    richtigeAntwort: 'Italien',
-    antworten: ['Spanien', 'Italien', 'Monaco', 'Frankreich']
-  },
-  {
-    frage: 'Welche Reifenmischung ist normalerweise die weichste?',
-    richtigeAntwort: 'Soft',
-    antworten: ['Hard', 'Medium', 'Soft', 'Intermediate']
-  }
-]
+import { getStandings } from '@/services/f1'
 
 export default {
   name: 'Quiz',
   data() {
     return {
-      aktuelleFrage: null,
-      vorherigeFrage: null,
+      jahr: 2024,
+      aktuellesJahr: new Date().getFullYear(),
+      teams: [],
+      runden: [],
+      rundenIndex: 0,
       ausgewaehlteAntwort: null,
       punkte: 0,
-      fragenNummer: 1,
-      gesamtFragen: fragen.length
+      loading: false,
+      error: null,
+      standingsGeladen: false,
+      requestId: 0
     }
   },
   computed: {
+    aktuelleRunde() {
+      return this.runden[this.rundenIndex]
+    },
     beantwortet() {
       return this.ausgewaehlteAntwort !== null
     },
-    feedbackKlasse() {
-      return this.ausgewaehlteAntwort === this.aktuelleFrage.richtigeAntwort ? 'richtig' : 'falsch'
+    richtigeAntwort() {
+      if (!this.aktuelleRunde) return null
+      return this.aktuelleRunde.teamB.points_current > this.aktuelleRunde.teamA.points_current
+        ? 'mehr'
+        : 'weniger'
     },
-    feedbackText() {
-      if (this.feedbackKlasse === 'richtig') {
-        return 'Richtig! Du bekommst einen Punkt.'
-      }
-
-      return `Leider falsch. Die richtige Antwort ist: ${this.aktuelleFrage.richtigeAntwort}`
+    antwortRichtig() {
+      return this.ausgewaehlteAntwort === this.richtigeAntwort
+    },
+    quizBeendet() {
+      return this.runden.length > 0 && this.rundenIndex >= this.runden.length
     },
     fortschritt() {
-      return ((this.fragenNummer - 1) % this.gesamtFragen + 1) / this.gesamtFragen * 100
+      return this.runden.length ? this.rundenIndex / this.runden.length * 100 : 0
     }
   },
   methods: {
-    gemischteAntworten(antworten) {
-      return [...antworten].sort(() => Math.random() - 0.5)
-    },
-    zufaelligeFrage() {
-      const verfuegbareFragen = fragen.filter((frage) => frage.frage !== this.vorherigeFrage?.frage)
-      const frage = verfuegbareFragen[Math.floor(Math.random() * verfuegbareFragen.length)]
-
-      return {
-        ...frage,
-        antworten: this.gemischteAntworten(frage.antworten)
+    gemischteTeams(teams) {
+      const gemischt = [...teams]
+      for (let i = gemischt.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        ;[gemischt[i], gemischt[j]] = [gemischt[j], gemischt[i]]
       }
+      return gemischt
     },
-    neueFrage() {
-      this.vorherigeFrage = this.aktuelleFrage
-      this.aktuelleFrage = this.zufaelligeFrage()
+    rundenErstellen(teams) {
+      const gemischt = this.gemischteTeams(teams)
+      const runden = []
+      for (let i = 0; i < gemischt.length - 1; i++) {
+        if (gemischt[i].points_current === gemischt[i + 1].points_current) continue
+        runden.push({ teamA: gemischt[i], teamB: gemischt[i + 1] })
+      }
+      return runden
+    },
+    async laden() {
+      const id = ++this.requestId
+      this.loading = true
+      this.error = null
+      this.standingsGeladen = false
+      this.teams = []
+      this.runden = []
+      this.rundenIndex = 0
       this.ausgewaehlteAntwort = null
+      this.punkte = 0
+
+      try {
+        const data = await getStandings(this.jahr)
+        if (id !== this.requestId) return
+
+        const teams = Array.isArray(data.team_standings)
+          ? data.team_standings.filter(team =>
+            typeof team.team_name === 'string' &&
+            Number.isFinite(Number(team.points_current))
+          ).map(team => ({ ...team, points_current: Number(team.points_current) }))
+          : []
+
+        this.teams = teams
+        this.runden = this.rundenErstellen(teams)
+        this.standingsGeladen = true
+      } catch (error) {
+        if (id === this.requestId) this.error = error.message
+      } finally {
+        if (id === this.requestId) this.loading = false
+      }
     },
     antwortAuswaehlen(antwort) {
+      if (this.beantwortet) return
       this.ausgewaehlteAntwort = antwort
-      if (antwort === this.aktuelleFrage.richtigeAntwort) {
-        this.punkte += 1
-      }
-    },
-    naechsteFrage() {
-      this.fragenNummer += 1
-      this.neueFrage()
+      if (antwort === this.richtigeAntwort) this.punkte += 1
     },
     antwortKlasse(antwort) {
-      if (!this.beantwortet) {
-        return ''
-      }
-
-      if (antwort === this.aktuelleFrage.richtigeAntwort) {
-        return 'richtig'
-      }
-
+      if (!this.beantwortet) return ''
+      if (antwort === this.richtigeAntwort) return 'richtig'
       return antwort === this.ausgewaehlteAntwort ? 'falsch' : ''
     },
-    buchstabe(antwort) {
-      return String.fromCharCode(65 + this.aktuelleFrage.antworten.indexOf(antwort))
+    naechsteRunde() {
+      this.rundenIndex += 1
+      this.ausgewaehlteAntwort = null
+    },
+    quizStarten() {
+      this.runden = this.rundenErstellen(this.teams)
+      this.rundenIndex = 0
+      this.ausgewaehlteAntwort = null
+      this.punkte = 0
     }
   },
-  created() {
-    this.aktuelleFrage = this.zufaelligeFrage()
+  mounted() {
+    this.laden()
   }
 }
 </script>
@@ -295,7 +331,7 @@ h1 span {
 }
 
 .score {
-  flex: 0 0 142px;
+  flex: 0 0 160px;
   padding: 18px 18px 16px;
   border-top: 3px solid #ffdf57;
   background: rgba(255, 255, 255, 0.09);
@@ -326,6 +362,57 @@ h1 span {
   background: var(--paper);
   box-shadow: 18px 18px 0 rgba(0, 0, 0, 0.16);
   animation: card-in 0.6s ease both;
+}
+
+.season-form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 28px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--line);
+}
+
+.season-form label {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: bold;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.season-form input {
+  width: 96px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+.season-form button {
+  padding: 11px 16px;
+  border: 0;
+  background: var(--ink);
+  color: #fff;
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.season-form button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.notice {
+  margin: 28px 0 0;
+  color: var(--muted);
+}
+
+.notice.error {
+  color: #a52e2b;
 }
 
 .frage-meta {
@@ -371,8 +458,19 @@ h1 span {
   transition: width 0.4s ease;
 }
 
-.question-content {
-  padding: 42px 0 30px;
+.team-comparison {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+  padding: 40px 0 30px;
+}
+
+.team-panel {
+  min-width: 0;
+  padding: 22px;
+  border: 1px solid var(--line);
+  background: #fff;
 }
 
 .question-label {
@@ -384,11 +482,50 @@ h1 span {
   text-transform: uppercase;
 }
 
-h2 {
-  max-width: 700px;
+.team-panel h2,
+.ergebnis h2 {
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: clamp(1.7rem, 4vw, 2.8rem);
+  font-size: clamp(1.4rem, 3vw, 2rem);
   line-height: 1.14;
+  overflow-wrap: anywhere;
+}
+
+.team-points {
+  display: block;
+  margin-top: 18px;
+  color: var(--red);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 2rem;
+}
+
+.team-points span {
+  color: var(--muted);
+  font-family: Arial, sans-serif;
+  font-size: 0.8rem;
+  font-weight: normal;
+}
+
+.team-points.geheim {
+  color: var(--ink);
+}
+
+.versus {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #ffdf57;
+  font-size: 0.72rem;
+  font-weight: bold;
+}
+
+.guess-label {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: bold;
 }
 
 .antworten {
@@ -400,14 +537,14 @@ h2 {
 .antwort {
   display: flex;
   align-items: center;
-  gap: 13px;
-  min-height: 70px;
-  padding: 12px 16px;
+  justify-content: space-between;
+  min-height: 64px;
+  padding: 12px 18px;
   border: 1px solid var(--line);
   background: #fff;
   color: var(--ink);
   font: inherit;
-  font-size: 0.96rem;
+  font-weight: bold;
   text-align: left;
   cursor: pointer;
   transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
@@ -421,7 +558,9 @@ h2 {
 
 .antwort:focus-visible,
 .weiter-button:focus-visible,
-.back-link:focus-visible {
+.back-link:focus-visible,
+.season-form input:focus-visible,
+.season-form button:focus-visible {
   outline: 3px solid #ffdf57;
   outline-offset: 3px;
 }
@@ -430,53 +569,20 @@ h2 {
   cursor: default;
 }
 
-.antwort-buchstabe {
-  display: grid;
-  flex: 0 0 32px;
-  height: 32px;
-  place-items: center;
-  border: 1px solid #c9c9c4;
-  color: var(--muted);
-  font-size: 0.82rem;
-  font-weight: bold;
-}
-
-.antwort-text {
-  flex: 1;
-}
-
-.status-icon {
-  display: grid;
-  flex: 0 0 24px;
-  height: 24px;
-  place-items: center;
-  border-radius: 50%;
-  color: #fff;
-  font-weight: bold;
+.antwort span {
+  font-size: 1.4rem;
 }
 
 .antwort.richtig {
   border-color: #279460;
   background: #e7f5eb;
-}
-
-.antwort.richtig .antwort-buchstabe,
-.antwort.richtig .status-icon {
-  border-color: #279460;
-  background: #279460;
-  color: #fff;
+  color: #186c46;
 }
 
 .antwort.falsch {
   border-color: var(--red);
   background: #fff0ee;
-}
-
-.antwort.falsch .antwort-buchstabe,
-.antwort.falsch .status-icon {
-  border-color: var(--red);
-  background: var(--red);
-  color: #fff;
+  color: #a52e2b;
 }
 
 .feedback {
@@ -547,6 +653,14 @@ h2 {
   font-size: 1.3rem;
 }
 
+.ergebnis {
+  padding: 20px 0 0;
+}
+
+.ergebnis h2 {
+  margin-bottom: 24px;
+}
+
 .quiz-footer {
   display: flex;
   align-items: center;
@@ -555,9 +669,11 @@ h2 {
   padding: 24px 0 0;
   color: #85909d;
   font-size: 0.8rem;
+  text-align: center;
 }
 
 .flag-icon {
+  flex: 0 0 16px;
   width: 16px;
   height: 16px;
   background: conic-gradient(#fff 25%, #222 0 50%, #fff 0 75%, #222 0);
@@ -602,6 +718,24 @@ h2 {
 
   .score strong {
     margin: 0;
+  }
+
+  .season-form {
+    flex-wrap: wrap;
+  }
+
+  .season-form label {
+    flex-basis: 100%;
+  }
+
+  .team-comparison {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 28px 0 24px;
+  }
+
+  .versus {
+    justify-self: center;
   }
 
   .antworten {
