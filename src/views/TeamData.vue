@@ -2,13 +2,56 @@
   <main class="team-data">
     <p class="eyebrow">03 / Paddock</p>
     <h1>Team <span>Daten</span></h1>
-    <F1_Standings teams />
+    <YearPicker id="team-jahr" v-model="year" @submit="laden" />
+    <RequestState :loading="loading" :error="error">
+      <section v-if="data">
+        <p v-if="data.standings_session">
+          Letztes gespeichertes Rennergebnis: {{ data.standings_session.meeting_name }} ({{
+            data.year
+          }})
+        </p>
+        <StandingsTable :rows="rows" name-label="Team" />
+      </section>
+    </RequestState>
   </main>
 </template>
-
 <script>
-import F1_Standings from '@/components/F1_Standings.vue'
-export default { components: { F1_Standings } }
+import YearPicker from '@/components/YearPicker.vue'
+import RequestState from '@/components/RequestState.vue'
+import StandingsTable from '@/components/StandingsTable.vue'
+import { getStandings } from '@/services/f1'
+export default {
+  components: { YearPicker, RequestState, StandingsTable },
+  data: () => ({ year: 2024, data: null, loading: false, error: null, requestId: 0 }),
+  computed: {
+    rows() {
+      return this.data.team_standings.map((t) => ({
+        id: t.team_name,
+        name: t.team_name,
+        position: t.position_current,
+        points: t.points_current,
+      }))
+    },
+  },
+  mounted() {
+    this.laden()
+  },
+  methods: {
+    async laden() {
+      const id = ++this.requestId
+      this.loading = true
+      this.error = null
+      try {
+        const data = await getStandings(this.year)
+        if (id === this.requestId) this.data = data
+      } catch (error) {
+        if (id === this.requestId) this.error = error.message
+      } finally {
+        if (id === this.requestId) this.loading = false
+      }
+    },
+  },
+}
 </script>
 <style scoped>
 .team-data {
@@ -37,56 +80,10 @@ h1 span {
   color: #e53935;
 }
 
-.empty-state {
-  display: grid;
-  grid-template-columns: 120px 1fr;
-  gap: 30px;
-  padding: 40px;
-  background: #17202d;
-  color: #fff;
-}
-
-.empty-number {
-  color: #ffdf57;
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 4rem;
-  line-height: 1;
-}
-
-h2 {
-  margin: 0 0 12px;
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 2rem;
-  font-weight: normal;
-}
-
-.empty-state p {
-  max-width: 520px;
-  margin: 0 0 24px;
-  color: #aeb8c4;
-  line-height: 1.6;
-}
-
-.empty-state a {
-  color: #ffdf57;
-  font-weight: bold;
-  text-decoration: none;
-}
-
-.empty-state a span {
-  margin-left: 10px;
-}
-
 @media (max-width: 600px) {
   .team-data {
     width: min(100% - 28px, 980px);
     padding-top: 40px;
-  }
-
-  .empty-state {
-    grid-template-columns: 1fr;
-    gap: 18px;
-    padding: 28px;
   }
 }
 </style>
